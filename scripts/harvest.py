@@ -5,6 +5,8 @@ Sources (all public pages or services):
   - TFS republication of BoM fire weather forecasts (IDT13130-IDT13133)
   - TFS republication of BoM fire danger ratings (IDT13151)
   - TasALERT warnings replicated on the LIST ArcGIS server (layers 72, 81)
+  - BoM fire danger ratings by sub-area, days 0-7, replicated on the LIST
+    (layers 73-80, product IDT13152), plus the sub-area polygons for the map
 
 Standard library only. Every product is written to its own file. If a fetch
 or parse fails, the previous file (if any) is left in place and the failure
@@ -13,6 +15,7 @@ is recorded in status.json, so the page can say how old each piece is.
 import argparse
 import datetime
 import json
+import math
 import os
 import re
 import sys
@@ -31,9 +34,15 @@ PAGES = {
     "ratings": TFS + "/summary/",
 }
 ALERT_LAYERS = {
-    "72": LIST + "/72/query?where=1%3D1&outFields=*&returnGeometry=true&outSR=4326&f=json",
-    "81": LIST + "/81/query?where=1%3D1&outFields=*&returnGeometry=false&f=json",
+    "72": LIST + "/72/query?where=1%3D1&outFields=*&returnGeometry=true&outSR=4326&f=geojson",
+    "81": LIST + "/81/query?where=1%3D1&outFields=*&returnGeometry=true&outSR=4326&f=geojson",
 }
+FDR_LAYERS = list(range(73, 81))  # BOM Fire Danger Rating Day 0..7
+FDR_ATTR = LIST + "/%d/query?where=1%%3D1&outFields=*&returnGeometry=false&f=json"
+# Geometry is asked for in the layer's own CRS (web mercator) so the
+# simplification tolerance is unambiguously in metres; converted below.
+SUBAREA_GEOM = (LIST + "/73/query?where=1%3D1&outFields=BOM_AAC,BOM_NAME&returnGeometry=true"
+                "&maxAllowableOffset=300&geometryPrecision=0&f=json")
 
 BLOCK_TAGS = {"p", "div", "li", "section", "article", "header", "footer",
               "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "pre"}
@@ -233,10 +242,116 @@ def finish_table(rows):
     return {"headers": headers, "rows": body, "rowcls": rowcls, "marks": marks}
 
 
+def merge_split_tables(tables):
+    """The TFS pages split one logical table into many: a header-only table
+    followed by header-less tables of the same width. Stitch them together."""
+    out = []
+    for t in tables:
+        blank = not any(h.strip() for h in t["headers"])
+        if (out and blank and any(h.strip() for h in out[-1]["headers"])
+                and len(t["headers"]) == len(out[-1]["headers"])):
+            for k in ("rows", "rowcls", "marks"):
+                out[-1][k] = out[-1][k] + t[k]
+        else:
+            out.append(t)
+    return out
+
+
+def merc_to_lonlat(x, y):
+    r = 6378137.0
+    return [round(math.degrees(x / r), 4),
+            round(math.degrees(2 * math.atan(math.exp(y / r)) - math.pi / 2), 4)]
+
+
+def ring_area(ring):
+    return sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(ring, ring[1:])) / 2.0
+
+
+def point_in_ring(pt, ring):
+    x, y = pt[0], pt[1]
+    inside = False
+    for a, b in zip(ring, ring[1:]):
+        if (a[1] > y) != (b[1] > y) and x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]:
+            inside = not inside
+    return inside
+
+
+def esri_to_multipolygon(rings, convert):
+    """Esri rings (outer rings clockwise, holes anticlockwise) to GeoJSON
+    MultiPolygon coordinates (outer anticlockwise, holes clockwise)."""
+    rings = [r for r in rings if len(r) >= 4]
+    outers = [r for r in rings if ring_area(r) < 0]
+    holes = [r for r in rings if ring_area(r) >= 0]
+    if not outers:
+        outers, holes = rings, []
+    polys = [[r] for r in outers]
+    for h in holes:
+        for poly in polys:
+            if point_in_ring(h[0], poly[0]):
+                poly.append(h)
+                break
+        else:
+            polys.append([h])
+    return [[[convert(pt) for pt in reversed(r)] for r in poly] for poly in polys]
+
+
+def harvest_subareas(ua):
+    raw = json.loads(fetch(SUBAREA_GEOM, ua, timeout=90))
+    if "features" not in raw:
+        raise ValueError("no features key (%s)" % str(raw)[:120])
+    sr = raw.get("spatialReference") or {}
+    wkid = sr.get("latestWkid") or sr.get("wkid")
+    if wkid in (3857, 102100):
+        convert = lambda pt: merc_to_lonlat(pt[0], pt[1])
+    elif wkid in (4326, 4283, 7844):
+        convert = lambda pt: [round(pt[0], 4), round(pt[1], 4)]
+    else:
+        raise ValueError("unexpected spatial reference %r" % (sr,))
+    feats = []
+    for f in raw["features"]:
+        a = f.get("attributes") or {}
+        rings = (f.get("geometry") or {}).get("rings") or []
+        feats.append({"type": "Feature",
+                      "properties": {"aac": a.get("BOM_AAC"), "name": a.get("BOM_NAME")},
+                      "geometry": {"type": "MultiPolygon",
+                                   "coordinates": esri_to_multipolygon(rings, convert)}})
+    if not feats:
+        raise ValueError("no sub-area polygons returned")
+    return {"type": "FeatureCollection", "features": feats}
+
+
+def harvest_fdr(ua):
+    days, errors = [], []
+    for lid in FDR_LAYERS:
+        try:
+            raw = json.loads(fetch(FDR_ATTR % lid, ua))
+            feats = raw.get("features")
+            if not feats:
+                raise ValueError("no features")
+            first = feats[0]["attributes"]
+            areas = {}
+            for f in feats:
+                a = f["attributes"]
+                areas[a.get("BOM_AAC") or a.get("BOM_NAME")] = {
+                    "name": a.get("BOM_NAME"),
+                    "fbi": a.get("BOM_FIRE_BEHAVIOUR_INDEX"),
+                    "rating": a.get("BOM_FIRE_DANGER")}
+            days.append({"layer": lid, "day": first.get("BOM_DAY"),
+                         "start": first.get("BOM_START_TIME_LOCAL"),
+                         "issue": first.get("BOM_ISSUE_TIME_LOCAL"),
+                         "product": first.get("BOM_PRODUCT"), "areas": areas})
+        except Exception as exc:
+            errors.append("layer %d: %s: %s" % (lid, type(exc).__name__, exc))
+    if not days:
+        raise ValueError("; ".join(errors) or "no days")
+    return {"days": days, "errors": errors}
+
+
 def parse_page(html):
     p = PageParser()
     p.feed(html)
     p.close()
+    p.tables = merge_split_tables(p.tables)
     texts = [b["t"] for b in p.blocks if b["k"] == "text"]
     full = "\n".join(texts)
     out = {"product": None, "issued": None, "valid_for": None,
@@ -332,10 +447,8 @@ def main(argv=None):
                 raise ValueError("layer %s: no features key (%s)" % (lid, str(raw)[:120]))
             feats = []
             for f in raw["features"]:
-                rec = dict(f.get("attributes") or {})
-                g = f.get("geometry") or {}
-                if "x" in g and "y" in g:
-                    rec["_lon"], rec["_lat"] = g["x"], g["y"]
+                rec = dict(f.get("properties") or f.get("attributes") or {})
+                rec["_geom"] = f.get("geometry")
                 feats.append(rec)
             layers[lid] = feats
         doc = {"source_url": LIST, "fetched_utc": utcnow(), "layers": layers}
@@ -347,6 +460,24 @@ def main(argv=None):
         item["fetched_utc"] = prev.get("fetched_utc") if prev else None
         print("WARN alerts: %s" % item["error"], file=sys.stderr)
     status["items"]["alerts"] = item
+
+    # Ratings by sub-area (days 0-7) and the sub-area polygons, for the map
+    for name, func in (("fdr", harvest_fdr), ("subareas", harvest_subareas)):
+        path = os.path.join(args.out, name + ".json")
+        item = {"source_url": LIST + "/73", "ok": False, "error": None, "fetched_utc": None}
+        try:
+            doc = func(ua)
+            doc.update({"source_url": LIST + "/73", "fetched_utc": utcnow()})
+            write_json(path, doc)
+            item.update(ok=True, fetched_utc=doc["fetched_utc"])
+            if doc.get("errors"):
+                item["error"] = "partial: " + "; ".join(doc["errors"])
+        except Exception as exc:
+            item["error"] = "%s: %s" % (type(exc).__name__, exc)
+            prev = previous_ok(path)
+            item["fetched_utc"] = prev.get("fetched_utc") if prev else None
+            print("WARN %s: %s" % (name, item["error"]), file=sys.stderr)
+        status["items"][name] = item
 
     write_json(os.path.join(args.out, "status.json"), status)
     bad = [k for k, v in status["items"].items() if not v["ok"]]

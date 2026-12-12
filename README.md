@@ -7,8 +7,12 @@ It is a copy of official products, not a source. Check TasALERT.
 
 ## What it shows
 
-- Current warnings and incidents (TasALERT data replicated on the LIST)
-- South East district (Hobart) headline numbers for today
+- One map: sub-area fire danger rating and FBI for today plus seven days
+  (BoM IDT13152 via the LIST), or cHaines / wind change danger index for the
+  four forecast days; district wind arrows with temperature and humidity;
+  TasALERT warning areas and points. Select an area for everything known
+  about it. Hobart City is selected by default.
+- Current warnings (TasALERT data replicated on the LIST)
 - Fire danger ratings and FBI for all districts, next four days (BoM IDT13151)
 - Fire weather forecast by district for today and the next three days
   (BoM IDT13130 to IDT13133): rating, FBI, cHaines, wind change danger index,
@@ -53,4 +57,8 @@ Run locally:
 - BoM material is under the Bureau's copyright terms (personal or
   within-organisation use). Product ids, issue times and source links are
   shown throughout; check the terms before sharing the site widely.
-- To change the home district, edit HOME in site/index.html.
+- Dates on the LIST layers are Tasmanian wall-clock time stored as UTC; the
+  page prints them without a zone shift.
+- The basemap is OpenStreetMap's public tile server: fine for personal use,
+  swap the tile URL in site/index.html if the page gets real traffic.
+- To change the home area, edit HOME, HOME_SUB and HOME_VIEW in site/index.html.

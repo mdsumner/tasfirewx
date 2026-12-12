@@ -33,7 +33,7 @@ jobs:
           repo="${GITHUB_REPOSITORY#*/}"
           base="https://${owner}.github.io/${repo}/data"
           mkdir -p site/data
-          for f in fwf_day0 fwf_day1 fwf_day2 fwf_day3 ratings alerts; do
+          for f in fwf_day0 fwf_day1 fwf_day2 fwf_day3 ratings alerts fdr subareas; do
             curl -fsS --max-time 20 "${base}/${f}.json" -o "site/data/${f}.json" || rm -f "site/data/${f}.json"
           done
       - name: Harvest

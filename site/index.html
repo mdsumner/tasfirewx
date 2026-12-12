@@ -4,8 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tas fire weather</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <style>
-/* Layout: one column, summary first. Tokens below drive everything. */
+/* Layout: map first (ratings, wind, warnings in one view), reference tables below. */
 :root{
   --bg:#f3f4f1; --panel:#ffffff; --ink:#1c2321; --muted:#5d6865; --line:#d5dad6;
   --accent:#0b5a6f; --focus:#fff6d6;
@@ -22,8 +23,8 @@
 html,body{margin:0}
 body{background:var(--bg);color:var(--ink);font:15px/1.45 var(--font)}
 a{color:var(--accent)}
-a:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
-main{max-width:1180px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:18px}
+a:focus-visible,button:focus-visible,summary:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+main{max-width:1280px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:18px}
 h1{font-size:22px;margin:0}
 h2{font-size:17px;margin:0 0 8px}
 .sub{color:var(--muted);font-size:13px}
@@ -44,18 +45,20 @@ tr.focus>td{background:var(--focus)}
 tr.hob>td{font-weight:600}
 .pill{display:inline-block;min-width:92px;padding:2px 8px;border-radius:4px;color:#1c1c1c;font-weight:600;text-align:center}
 .pill small{font-weight:400}
+.pill.mini{min-width:0;padding:1px 6px;font-size:12px}
 .r-none{background:var(--r-none);color:var(--ink)}
 .r-mod{background:var(--r-mod)} .r-high{background:var(--r-high)}
 .r-ext{background:var(--r-ext)} .r-cat{background:var(--r-cat);color:#fff}
 .mark{outline:2px solid var(--w-emerg);outline-offset:-2px}
-.focuscard{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin-top:8px}
-.kv{border:1px solid var(--line);border-radius:6px;padding:8px}
-.kv b{display:block;font-size:19px}
+.kvs{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:8px;margin:8px 0}
+.kv{border:1px solid var(--line);border-radius:6px;padding:6px 8px}
+.kv b{display:block;font-size:17px}
 .kv span{font-size:12px;color:var(--muted)}
 .tabs,.chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}
-.tabs button,.chips button{font:inherit;padding:6px 12px;border-radius:6px;border:1px solid var(--line);
+.tabs button,.chips button,.ctl button{font:inherit;padding:6px 10px;border-radius:6px;border:1px solid var(--line);
      background:var(--panel);color:var(--ink);cursor:pointer}
-.tabs button[aria-pressed="true"],.chips button[aria-pressed="true"]{background:var(--accent);color:var(--panel);border-color:var(--accent)}
+.tabs button[aria-pressed="true"],.chips button[aria-pressed="true"],.ctl button[aria-pressed="true"]{background:var(--accent);color:var(--panel);border-color:var(--accent)}
+.tabs button small{display:block;font-size:11px;opacity:.8}
 .alert{display:flex;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
 .alert:last-child{border-bottom:0}
 .stripe{flex:0 0 6px;border-radius:3px;background:var(--line)}
@@ -64,12 +67,36 @@ tr.hob>td{font-weight:600}
 .tag{display:inline-block;font-size:12px;border:1px solid var(--line);border-radius:4px;padding:0 6px;margin-right:4px}
 .expander{cursor:pointer;color:var(--accent);background:none;border:0;font:inherit;padding:0;text-align:left;font-weight:600}
 .detail td{background:var(--bg);white-space:normal}
-.detail h4{margin:6px 0 4px;font-size:13px}
+.detail h4,.info h4{margin:8px 0 4px;font-size:13px}
 .links{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px}
 .links a{display:block;padding:8px 10px;border:1px solid var(--line);border-radius:6px;text-decoration:none}
 .links a span{display:block;color:var(--muted);font-size:12px}
 .mono{font-family:var(--mono);font-size:12px}
 details summary{cursor:pointer;color:var(--accent)}
+/* map */
+.mapgrid{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:12px}
+@media (max-width:900px){.mapgrid{grid-template-columns:minmax(0,1fr)}}
+#map{height:620px;border:1px solid var(--line);border-radius:6px;background:#cfd8dc;z-index:0}
+@media (max-width:900px){#map{height:480px}}
+.ctl{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin-bottom:8px}
+.ctl label{font-size:13px;display:inline-flex;gap:5px;align-items:center}
+.ctl select{font:inherit;padding:5px 6px;border-radius:6px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+.info{border:1px solid var(--line);border-radius:6px;padding:10px;max-height:620px;overflow:auto}
+.info h3{margin:0 0 2px;font-size:17px}
+.strip{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0}
+.strip div{text-align:center;font-size:11px;color:var(--muted)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;margin-top:8px;font-size:12px;color:var(--muted)}
+.sw{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:-2px;border:1px solid rgba(0,0,0,.25)}
+.grad{display:inline-block;width:120px;height:12px;border-radius:3px;vertical-align:-1px;border:1px solid rgba(0,0,0,.25)}
+.leaflet-tooltip.lbl{background:transparent;border:0;box-shadow:none;padding:0;font:700 12px var(--font);color:#111;
+  text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 3px #fff}
+.leaflet-tooltip.lbl:before{display:none}
+.wind{display:flex;align-items:center;gap:3px;white-space:nowrap;font:600 11px var(--font);color:#102a43;
+  text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 3px #fff;pointer-events:none}
+.wind svg{width:26px;height:26px;flex:0 0 26px}
+.wind small{display:block;font-weight:500}
+.leaflet-popup-content{font:13px/1.4 var(--font);margin:10px 12px}
+.leaflet-popup-content b{display:block;margin-bottom:2px}
 </style>
 </head>
 <body>
@@ -92,22 +119,41 @@ details summary{cursor:pointer;color:var(--accent)}
 
   <div id="stale" class="stale" hidden></div>
 
+  <section class="panel" id="map-sec">
+    <h2>Map <span class="sub" id="map-meta"></span></h2>
+    <div class="tabs" id="map-days"></div>
+    <div class="ctl">
+      <label for="fill">Colour by
+        <select id="fill">
+          <option value="rating">Fire danger rating (FBI)</option>
+          <option value="chaines">cHaines</option>
+          <option value="wcdi">Wind change danger index</option>
+        </select></label>
+      <label><input type="checkbox" id="show-wind" checked> District wind and weather</label>
+      <label><input type="checkbox" id="show-warn" checked> Warnings</label>
+      <span><button type="button" id="zoom-home">Hobart</button> <button type="button" id="zoom-all">Whole state</button></span>
+    </div>
+    <div class="mapgrid">
+      <div>
+        <div id="map"></div>
+        <div class="legend" id="legend"></div>
+      </div>
+      <div class="info" id="info">Select an area on the map.</div>
+    </div>
+    <div class="sub" style="margin-top:6px" id="map-note"></div>
+  </section>
+
   <section class="panel" id="alerts-sec">
-    <h2>Current warnings and incidents <span class="sub" id="alerts-src"></span></h2>
+    <h2>Current warnings <span class="sub" id="alerts-src"></span></h2>
     <div class="chips" id="alert-chips">
       <button type="button" id="chip-all" aria-pressed="true">All</button>
-      <button type="button" id="chip-fire" aria-pressed="false">Fire only</button>
+      <button type="button" id="chip-fire" aria-pressed="false">Fire and smoke only</button>
     </div>
     <div id="alerts">Loading&hellip;</div>
   </section>
 
-  <section class="panel" id="focus-sec">
-    <h2>South East district (Hobart) <span class="sub" id="focus-when"></span></h2>
-    <div id="focus">Loading&hellip;</div>
-  </section>
-
   <section class="panel">
-    <h2>Fire danger ratings, next four days <span class="sub" id="ratings-meta"></span></h2>
+    <h2>Fire danger ratings by district, next four days <span class="sub" id="ratings-meta"></span></h2>
     <div class="scroll" id="ratings">Loading&hellip;</div>
     <div class="sub" style="margin-top:6px">Number is the district Fire Behaviour Index (FBI).
       <span class="pill r-none">No Rating &lt;12</span> <span class="pill r-mod">Moderate 12-23</span>
@@ -143,22 +189,29 @@ details summary{cursor:pointer;color:var(--accent)}
   <section class="panel">
     <h2>Data status</h2>
     <div class="scroll" id="status">Loading&hellip;</div>
-    <details style="margin-top:8px"><summary>All source tables for the selected day</summary><div id="raw" class="scroll"></div></details>
-    <p class="sub">Forecast and rating products are from the Bureau of Meteorology, as republished by the Tasmania Fire Service.
-      Warnings and incidents are TasALERT data replicated on the LIST. Each block shows when the source issued it and when this page last copied it.</p>
+    <details style="margin-top:8px"><summary>All source tables for the selected forecast day</summary><div id="raw" class="scroll"></div></details>
+    <p class="sub">Forecast and rating products are from the Bureau of Meteorology, as republished by the Tasmania Fire Service and on the LIST.
+      Warnings are TasALERT data replicated on the LIST. Each block shows when the source issued it and when this page last copied it.</p>
   </section>
 </main>
 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
 (function () {
   "use strict";
   var DISTRICTS = ["king island", "furneaux islands", "north west coast", "central north", "north east",
     "east coast", "midlands", "upper derwent valley", "south east", "central plateau", "western"];
-  var HOME = "south east";
+  var HOME = "south east", HOME_SUB = "hobartcity";
+  var HOME_VIEW = [[-43.25, 146.75], [-42.55, 147.95]];
+  var FALLBACK_CENTRE = { "upper derwent valley": [-42.55, 146.65] };
   var LIST = "https://services.thelist.tas.gov.au/arcgis/rest/services/Public/EmergencyManagementPublic/MapServer";
-  var FILES = ["status", "ratings", "fwf_day0", "fwf_day1", "fwf_day2", "fwf_day3", "alerts"];
+  var FILES = ["status", "ratings", "fwf_day0", "fwf_day1", "fwf_day2", "fwf_day3", "alerts", "fdr", "subareas"];
   var STALE_MIN = 100;
-  var S = { data: {}, day: 0, fireOnly: false, open: {}, liveAlerts: null, liveAt: null };
+  var MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+  var COMPASS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
+  var RATING_HEX = { "r-none": "#dfe4e1", "r-mod": "#64bf30", "r-high": "#fedd3a", "r-ext": "#f78100", "r-cat": "#a8161b" };
+  var S = { data: {}, day: 0, date: null, fill: "rating", sel: HOME_SUB, fireOnly: false, open: {}, liveAlerts: null, liveAt: null };
+  var M = { map: null, areas: null, labels: null, wind: null, warn: null, fitted: false };
   S.open[HOME] = true;
 
   function $(id) { return document.getElementById(id); }
@@ -169,6 +222,7 @@ details summary{cursor:pointer;color:var(--accent)}
   }
   function plain(v) { return String(v == null ? "" : v).replace(/[^\x20-\x7E]/g, "").replace(/\s+/g, " ").trim(); }
   function norm(v) { return plain(v).toLowerCase(); }
+  function key(v) { return norm(v).replace(/[^a-z]/g, ""); }
   function isDistrict(v) { return DISTRICTS.indexOf(norm(v)) >= 0; }
   function col(t, rx) { for (var j = 0; j < t.headers.length; j++) { if (rx.test(t.headers[j])) { return j; } } return -1; }
   function findTable(doc, rx) {
@@ -184,9 +238,9 @@ details summary{cursor:pointer;color:var(--accent)}
     if (t.indexOf("moderate") >= 0) { return "r-mod"; }
     return "r-none";
   }
-  function pill(rating, fbi) {
+  function pill(rating, fbi, mini) {
     var label = plain(rating) || "No Rating";
-    return '<span class="pill ' + ratingClass(label) + '">' + esc(label) +
+    return '<span class="pill ' + (mini ? "mini " : "") + ratingClass(label) + '">' + esc(label) +
       (fbi !== "" && fbi != null ? " <small>" + esc(fbi) + "</small>" : "") + "</span>";
   }
   function ago(iso) {
@@ -198,24 +252,33 @@ details summary{cursor:pointer;color:var(--accent)}
     if (m < 2880) { return Math.round(m / 60) + " h ago"; }
     return Math.round(m / 1440) + " days ago";
   }
-  function hobart(ms, tz) {
-    try {
-      return new Intl.DateTimeFormat("en-AU", { timeZone: tz || "Australia/Hobart", weekday: "short", day: "numeric",
-        month: "short", hour: "numeric", minute: "2-digit" }).format(new Date(ms));
-    } catch (e) { return new Date(ms).toString(); }
+  function fmt(ms, tz, opts) {
+    try { return new Intl.DateTimeFormat("en-AU", Object.assign({ timeZone: tz }, opts)).format(new Date(ms)); }
+    catch (e) { return new Date(ms).toISOString(); }
   }
-  // ArcGIS dates are epoch ms. Some LIST layers store local time as if it were UTC,
-  // which would show as a time in the future; in that case read the value as wall-clock time.
-  function arcDate(ms) {
-    if (typeof ms !== "number") { return ""; }
-    return ms - Date.now() > 5 * 60000 ? hobart(ms, "UTC") : hobart(ms);
+  var DT = { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" };
+  function hobart(ms) { return fmt(ms, "Australia/Hobart", DT); }
+  // Dates on the LIST layers are Tasmanian wall-clock time stored as if it were UTC,
+  // so they are printed without any zone shift.
+  function wall(ms) { return typeof ms === "number" ? fmt(ms, "UTC", DT) : ""; }
+  function wallKey(ms) { return new Date(ms).toISOString().slice(0, 10); }
+  function textKey(t) {
+    var m = String(t || "").match(/(\d{1,2}) ([A-Za-z]+) (\d{4})/);
+    if (!m) { return null; }
+    var mo = MONTHS.indexOf(m[2].toLowerCase());
+    if (mo < 0) { return null; }
+    return m[3] + "-" + ("0" + (mo + 1)).slice(-2) + "-" + ("0" + m[1]).slice(-2);
+  }
+  function keyLabel(k) {
+    var d = new Date(k + "T00:00:00Z");
+    return fmt(d.getTime(), "UTC", { weekday: "short", day: "numeric", month: "short" });
   }
 
   /* ---------- model for one forecast day ---------- */
   function dayModel(doc) {
     var sum = findTable(doc, /chaines/i), wx = findTable(doc, /min rh/i), fuels = [];
     if (doc && doc.tables) { doc.tables.forEach(function (t) { if (col(t, /fuel type/i) >= 0 && col(t, /chaines/i) < 0) { fuels.push(t); } }); }
-    var list = [], byName = {};
+    var list = [], byName = {}, subs = {};
     function get(name) {
       var k = norm(name);
       if (!byName[k]) { byName[k] = { key: k, name: plain(name), sum: null, sumMarks: [], subs: [], wx: null, wxMarks: [], fuel: [] }; list.push(byName[k]); }
@@ -227,7 +290,10 @@ details summary{cursor:pointer;color:var(--accent)}
         var marks = (sum.marks && sum.marks[i]) || [];
         if (isDistrict(r[0]) && !(byName[norm(r[0])] && byName[norm(r[0])].sum)) {
           cur = get(r[0]); cur.sum = r; cur.sumMarks = marks;
-        } else if (cur) { cur.subs.push({ row: r, marks: marks }); }
+        } else if (cur) {
+          var s = { row: r, marks: marks, d: cur, name: plain(r[0]) };
+          cur.subs.push(s); subs[key(r[0])] = s;
+        }
       });
     }
     if (wx) {
@@ -243,26 +309,261 @@ details summary{cursor:pointer;color:var(--accent)}
         if (n) { get(n).fuel.push({ t: t, row: r }); }
       });
     });
-    return { sum: sum, wx: wx, list: list, byName: byName };
+    return { sum: sum, wx: wx, list: list, byName: byName, subs: subs };
   }
-  var SUMCOLS = [["Rating", /district rating/i], ["Max sub-area", /max sub/i], ["FBI", /fbi/i], ["cHaines", /chaines/i],
-    ["WCDI", /wind change/i], ["TAL", /^tal/i], ["Minor fuel &ge; Extreme", /minor fuel/i]];
+  var MODELS = {};
+  function model(i) {
+    var doc = S.data["fwf_day" + i];
+    if (!doc) { return null; }
+    if (!MODELS[i] || MODELS[i].doc !== doc) { MODELS[i] = { doc: doc, m: dayModel(doc), date: textKey(doc.valid_for), i: i }; }
+    return MODELS[i];
+  }
+  function modelForDate(k) {
+    for (var i = 0; i < 4; i++) { var x = model(i); if (x && x.date === k) { return x; } }
+    return null;
+  }
+  function anyModel() { for (var i = 0; i < 4; i++) { var x = model(i); if (x && x.m.list.length) { return x; } } return null; }
   var WXCOLS = [["Max temp C", /max temp/i], ["Min RH %", /min rh/i], ["Wind dir", /^wind.*dir/i], ["Speed km/h", /^wind.*speed/i],
     ["Gust", /^wind.*gust/i], ["1500 m dir", /1500.*dir/i], ["1500 m km/h", /1500.*speed/i], ["Mix height m", /mix/i], ["Rain mm", /rain/i]];
+  var SUBCOLS = [["Rating", /max sub/i], ["FBI", /fbi/i], ["cHaines", /chaines/i], ["WCDI", /wind change/i], ["TAL", /^tal/i], ["Minor fuel &ge; Extreme", /minor fuel/i]];
 
   function cell(t, row, marks, rx) {
     if (!t || !row) { return { v: "", m: false }; }
     var j = col(t, rx);
-    return j < 0 ? { v: "", m: false } : { v: plain(row[j]), m: marks.indexOf(j) >= 0 };
+    return j < 0 ? { v: "", m: false } : { v: plain(row[j]), m: (marks || []).indexOf(j) >= 0 };
   }
+  function val(t, row, rx) { return cell(t, row, [], rx).v; }
   function td(c) { return "<td" + (c.m ? ' class="mark"' : "") + ">" + esc(c.v) + "</td>"; }
+  function fuelTable(d) {
+    if (!d.fuel.length) { return ""; }
+    var t = d.fuel[0].t, h = "<div class='scroll'><table><thead><tr>";
+    t.headers.slice(1).forEach(function (x) { h += "<th>" + esc(plain(x)) + "</th>"; });
+    h += "</tr></thead><tbody>";
+    d.fuel.forEach(function (f) { h += "<tr>" + f.row.slice(1).map(function (x) { return "<td>" + esc(plain(x)) + "</td>"; }).join("") + "</tr>"; });
+    return h + "</tbody></table></div>";
+  }
 
-  /* ---------- renderers ---------- */
+  /* ---------- map data ---------- */
+  function fdrDays() {
+    var f = S.data.fdr, out = [];
+    if (f && f.days) {
+      f.days.forEach(function (d) { if (typeof d.start === "number") { out.push({ date: wallKey(d.start), d: d }); } });
+      out.sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+    }
+    return out;
+  }
+  function mapDates() {
+    var seen = {}, out = [];
+    fdrDays().forEach(function (x) { if (!seen[x.date]) { seen[x.date] = 1; out.push(x.date); } });
+    for (var i = 0; i < 4; i++) { var x = model(i); if (x && x.date && !seen[x.date]) { seen[x.date] = 1; out.push(x.date); } }
+    return out.sort();
+  }
+  function fdrFor(date) { var a = fdrDays().filter(function (x) { return x.date === date; }); return a.length ? a[0].d : null; }
+  function fdrArea(d, feature) {
+    if (!d) { return null; }
+    var p = feature.properties, a = d.areas[p.aac];
+    if (a) { return a; }
+    var k = key(p.name), ks = Object.keys(d.areas);
+    for (var i = 0; i < ks.length; i++) { if (key(d.areas[ks[i]].name) === k) { return d.areas[ks[i]]; } }
+    return null;
+  }
+  // everything known about one sub-area on one date
+  function areaInfo(feature, date) {
+    var k = key(feature.properties.name), a = fdrArea(fdrFor(date), feature), x = modelForDate(date), s = x ? x.m.subs[k] : null;
+    var o = { name: plain(feature.properties.name), key: k, rating: a ? a.rating : "", fbi: a && a.fbi != null ? a.fbi : "", x: x, s: s, chaines: "", wcdi: "" };
+    if (s) {
+      o.chaines = val(x.m.sum, s.row, /chaines/i); o.wcdi = val(x.m.sum, s.row, /wind change/i);
+      if (!a) { o.rating = val(x.m.sum, s.row, /max sub/i); o.fbi = val(x.m.sum, s.row, /fbi/i); }
+    }
+    var any = s ? x : anyModel();
+    o.district = any && any.m.subs[k] ? any.m.subs[k].d.name : "";
+    return o;
+  }
+  function ramp(v, max) {
+    var n = parseFloat(v);
+    if (isNaN(n)) { return "#dfe4e1"; }
+    var t = Math.max(0, Math.min(1, n / max));
+    return "hsl(275," + Math.round(25 + 45 * t) + "%," + Math.round(94 - 62 * t) + "%)";
+  }
+  function fillColour(o) {
+    if (S.fill === "chaines") { return ramp(o.chaines, 13); }
+    if (S.fill === "wcdi") { return ramp(o.wcdi, 100); }
+    return (o.rating || o.fbi !== "") ? RATING_HEX[ratingClass(o.rating)] : "#b9c0bc";
+  }
+  function fillLabel(o) { return S.fill === "chaines" ? o.chaines : S.fill === "wcdi" ? o.wcdi : o.fbi; }
+  function ringArea(r) { var a = 0; for (var i = 0; i < r.length - 1; i++) { a += r[i][0] * r[i + 1][1] - r[i + 1][0] * r[i][1]; } return a / 2; }
+  function centre(feature) {  // centroid of the largest outer ring, as [lat, lon]
+    var best = null, ba = 0;
+    feature.geometry.coordinates.forEach(function (poly) { var a = Math.abs(ringArea(poly[0])); if (a > ba) { ba = a; best = poly[0]; } });
+    if (!best) { return null; }
+    var cx = 0, cy = 0, a6 = 0;
+    for (var i = 0; i < best.length - 1; i++) {
+      var f = best[i][0] * best[i + 1][1] - best[i + 1][0] * best[i][1];
+      cx += (best[i][0] + best[i + 1][0]) * f; cy += (best[i][1] + best[i + 1][1]) * f; a6 += 3 * f;
+    }
+    return a6 ? [cy / a6, cx / a6] : [best[0][1], best[0][0]];
+  }
+  function windDeg(dir) { var i = COMPASS.indexOf(String(dir || "").toUpperCase().trim()); return i < 0 ? null : i * 22.5; }
+
+  /* ---------- map rendering ---------- */
+  function initMap() {
+    if (M.map || !window.L) { return; }
+    M.map = L.map("map", { zoomSnap: 0.25, scrollWheelZoom: true }).setView([-42.1, 146.6], 7);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 14, opacity: 0.55,
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors | BoM, TFS, TasALERT via the LIST' }).addTo(M.map);
+    M.map.createPane("warn").style.zIndex = 450;
+    M.areas = L.layerGroup().addTo(M.map); M.labels = L.layerGroup().addTo(M.map);
+    M.warn = L.layerGroup().addTo(M.map); M.wind = L.layerGroup().addTo(M.map);
+  }
+  function renderMap() {
+    var dates = mapDates(), geo = S.data.subareas;
+    if (!S.date || dates.indexOf(S.date) < 0) {
+      var m0 = model(0);
+      S.date = m0 && m0.date && dates.indexOf(m0.date) >= 0 ? m0.date : (dates[0] || null);
+    }
+    var tabs = "";
+    dates.forEach(function (k) {
+      var has = !!modelForDate(k);
+      tabs += '<button type="button" data-date="' + k + '" aria-pressed="' + (k === S.date) + '">' + esc(keyLabel(k)) +
+        "<small>" + (has ? "full forecast" : "rating only") + "</small></button>";
+    });
+    $("map-days").innerHTML = tabs;
+    var fd = fdrFor(S.date), x = modelForDate(S.date), meta = [];
+    if (fd) { meta.push(esc(fd.product || "ratings") + " issued " + esc(wall(fd.issue)) + ", copied " + esc(ago(S.data.fdr.fetched_utc))); }
+    if (x) { meta.push(esc(x.doc.product || "forecast") + " issued " + esc(x.doc.issued || "unknown")); }
+    $("map-meta").innerHTML = meta.join(" &middot; ");
+    var optOff = !x;
+    Array.prototype.forEach.call($("fill").options, function (o) { if (o.value !== "rating") { o.disabled = optOff; } });
+    if (optOff && S.fill !== "rating") { S.fill = "rating"; $("fill").value = "rating"; }
+    $("map-note").textContent = x ? (x.doc.synopsis || []).join(" ")
+      : "No detailed fire weather forecast for this day yet: ratings and FBI only. cHaines, wind change and district weather cover the next four forecast days.";
+    renderLegend();
+    if (!window.L) { $("map").textContent = "The map library did not load. The tables below still work."; return; }
+    initMap();
+    M.areas.clearLayers(); M.labels.clearLayers(); M.wind.clearLayers(); M.warn.clearLayers();
+    if (!geo || !geo.features || !S.date) {
+      $("info").textContent = "No map data harvested yet (subareas / fdr). Check Data status below.";
+    } else {
+      var cents = {};
+      geo.features.forEach(function (f) {
+        var o = areaInfo(f, S.date), c = centre(f), home = o.key === HOME_SUB, sel = o.key === S.sel;
+        var layer = L.geoJSON(f, { style: { color: sel ? "#0b3c5d" : home ? "#222" : "#555", weight: sel ? 3.5 : home ? 2.5 : 1,
+          fillColor: fillColour(o), fillOpacity: 0.6 } });
+        layer.on("click", function () { S.sel = o.key; renderMap(); });
+        layer.bindTooltip(o.name + (o.district ? " (" + o.district + ")" : ""), { sticky: true });
+        M.areas.addLayer(layer);
+        var lab = fillLabel(o);
+        if (c && lab !== "" && lab != null) {
+          M.labels.addLayer(L.tooltip({ permanent: true, direction: "center", className: "lbl", interactive: false }).setLatLng(c).setContent(esc(lab)));
+        }
+        if (c && o.district) { (cents[norm(o.district)] = cents[norm(o.district)] || []).push(c); }
+      });
+      if ($("show-wind").checked && x) { drawWind(x, cents); }
+      if (!M.fitted) { M.fitted = true; M.map.fitBounds(L.geoJSON(geo).getBounds(), { padding: [10, 10] }); }
+      renderInfo();
+    }
+    if ($("show-warn").checked) { drawWarnings(); }
+  }
+  function drawWind(x, cents) {
+    x.m.list.forEach(function (d) {
+      if (!d.wx) { return; }
+      var pts = cents[d.key], c = null;
+      if (pts && pts.length) { c = [0, 0]; pts.forEach(function (p) { c[0] += p[0] / pts.length; c[1] += p[1] / pts.length; }); }
+      else if (FALLBACK_CENTRE[d.key]) { c = FALLBACK_CENTRE[d.key]; }
+      if (!c) { return; }
+      var dir = val(x.m.wx, d.wx, /^wind.*dir/i), deg = windDeg(dir);
+      var arrow = deg == null ? "" : '<svg viewBox="0 0 24 24" style="transform:rotate(' + ((deg + 180) % 360) +
+        'deg)"><path d="M12 1 L19 13 H14 V23 H10 V13 H5 Z" fill="#102a43" stroke="#fff" stroke-width="1"/></svg>';
+      var html = '<div class="wind">' + arrow + "<div>" + esc(dir + " " + val(x.m.wx, d.wx, /^wind.*speed/i)) + " g" + esc(val(x.m.wx, d.wx, /^wind.*gust/i)) +
+        "<small>" + esc(val(x.m.wx, d.wx, /max temp/i)) + "C, RH " + esc(val(x.m.wx, d.wx, /min rh/i)) + "%</small></div></div>";
+      M.wind.addLayer(L.marker(c, { interactive: false, keyboard: false,
+        icon: L.divIcon({ className: "", html: html, iconSize: [150, 30], iconAnchor: [13, -8] }) }));
+    });
+  }
+  function drawWarnings() {
+    var src = S.liveAlerts || (S.data.alerts && S.data.alerts.layers);
+    if (!src) { return; }
+    var colour = ["#555", "#e0c400", "#ff7900", "#d72b2b"];
+    ["81", "72"].forEach(function (id) {
+      (src[id] || []).forEach(function (rec) {
+        if (!rec._geom) { return; }
+        var a = alertView(rec), lv = a.level;
+        var pop = "<b>" + esc(a.title) + "</b>" + esc(a.area) + (a.when ? "<br>" + esc(a.when) : "") +
+          '<br><a href="' + esc(a.url) + '" target="_blank" rel="noopener">Open on TasALERT</a>';
+        try {
+          L.geoJSON({ type: "Feature", geometry: rec._geom, properties: {} }, {
+            pane: "warn",
+            style: function (f) {
+              return f.geometry.type.indexOf("Point") >= 0
+                ? { color: "#111", weight: 2, dashArray: null, fillColor: colour[lv], fillOpacity: 1 }
+                : { color: colour[lv], weight: 2.5, dashArray: "6 4", fillColor: colour[lv], fillOpacity: 0.12 };
+            },
+            pointToLayer: function (f, ll) {
+              return L.circleMarker(ll, { pane: "warn", radius: 8, color: "#111", weight: 2, fillColor: colour[lv], fillOpacity: 1 });
+            }
+          }).bindPopup(pop).addTo(M.warn);
+        } catch (e) { /* skip a malformed geometry */ }
+      });
+    });
+  }
+  function renderLegend() {
+    var h = "";
+    if (S.fill === "rating") {
+      h += [["No Rating", "r-none"], ["Moderate", "r-mod"], ["High", "r-high"], ["Extreme", "r-ext"], ["Catastrophic", "r-cat"]].map(function (x) {
+        return '<span><span class="sw" style="background:' + RATING_HEX[x[1]] + '"></span> ' + x[0] + "</span>";
+      }).join("") + "<span>number: FBI</span>";
+    } else {
+      var max = S.fill === "chaines" ? 13 : 100;
+      h += "<span>" + (S.fill === "chaines" ? "cHaines" : "Wind change danger index") + " 0 <span class='grad' style='background:linear-gradient(90deg," +
+        ramp(0, max) + "," + ramp(max / 2, max) + "," + ramp(max, max) + ")'></span> " + max + "</span>";
+    }
+    h += '<span><span class="sw" style="background:#e0c400;border-radius:50%"></span> Advice <span class="sw" style="background:#ff7900;border-radius:50%"></span> Watch and Act ' +
+      '<span class="sw" style="background:#d72b2b;border-radius:50%"></span> Emergency <span class="sw" style="background:#555;border-radius:50%"></span> other alert</span>' +
+      "<span>arrow: surface wind, direction of travel</span>";
+    $("legend").innerHTML = h;
+  }
+  function renderInfo() {
+    var geo = S.data.subareas, f = null;
+    geo.features.forEach(function (g) { if (key(g.properties.name) === S.sel) { f = g; } });
+    if (!f) { f = geo.features[0]; S.sel = key(f.properties.name); }
+    var o = areaInfo(f, S.date), h = "<h3>" + esc(o.name) + "</h3>";
+    h += '<div class="sub">' + (o.district ? esc(o.district) + " district &middot; " : "") + esc(keyLabel(S.date)) + "</div>";
+    h += '<div style="margin:8px 0">' + ((o.rating || o.fbi !== "") ? pill(o.rating, o.fbi) : "No rating for this day") + "</div>";
+    h += '<div class="strip">' + mapDates().map(function (k) {
+      var a = areaInfo(f, k);
+      return "<div>" + esc(keyLabel(k).replace(/ \w+$/, "")) + "<br>" + ((a.rating || a.fbi !== "") ? pill(a.rating ? a.rating.replace("No Rating", "None").replace("Catastrophic", "Cat.").replace("Moderate", "Mod.") : "", a.fbi, true) : "-") + "</div>";
+    }).join("") + "</div>";
+    if (o.s) {
+      var m = o.x.m, d = o.s.d, t = function (label, c) {
+        return '<div class="kv' + (c.m ? " mark" : "") + '"><b>' + esc(c.v || "-") + "</b><span>" + label + "</span></div>";
+      };
+      h += "<h4>Sub-area</h4><div class='kvs'>" + t("cHaines", cell(m.sum, o.s.row, o.s.marks, /chaines/i)) +
+        t("Wind change index", cell(m.sum, o.s.row, o.s.marks, /wind change/i)) + t("TAL", cell(m.sum, o.s.row, o.s.marks, /^tal/i)) + "</div>";
+      if (d.wx) {
+        var w = function (label, rx) { return t(label, cell(m.wx, d.wx, d.wxMarks, rx)); };
+        h += "<h4>" + esc(d.name) + " district weather</h4><div class='kvs'>" + w("Max temp C", /max temp/i) + w("Min RH %", /min rh/i) +
+          t("Wind km/h", { v: (val(m.wx, d.wx, /^wind.*dir/i) + " " + val(m.wx, d.wx, /^wind.*speed/i)).trim(), m: false }) +
+          w("Gusts km/h", /^wind.*gust/i) +
+          t("1500 m wind", { v: (val(m.wx, d.wx, /1500.*dir/i) + " " + val(m.wx, d.wx, /1500.*speed/i)).trim(), m: false }) +
+          w("Mix height m", /mix/i) + w("Rain mm", /rain/i) + "</div>";
+      }
+      if (d.sum) {
+        h += '<div class="sub">District: ' + pill(val(m.sum, d.sum, /district rating/i), val(m.sum, d.sum, /fbi/i), true) + "</div>";
+      }
+      if (d.fuel.length) { h += "<h4>" + esc(d.name) + " fuel types</h4>" + fuelTable(d); }
+      h += '<p class="sub"><a href="' + esc(o.x.doc.source_url) + '" target="_blank" rel="noopener">Full forecast on the TFS site</a></p>';
+    } else {
+      h += '<p class="sub">No detailed forecast for this area on this day.</p>';
+    }
+    $("info").innerHTML = h;
+  }
+
+  /* ---------- tables ---------- */
   function renderFwf() {
     var doc = S.data["fwf_day" + S.day], tabs = "";
     for (var d = 0; d < 4; d++) {
       var dd = S.data["fwf_day" + d];
-      var label = d === 0 ? "Today" : "+" + d + " day" + (d > 1 ? "s" : "");
+      var label = d === 0 ? "Day 0" : "+" + d + " day" + (d > 1 ? "s" : "");
       if (dd && dd.valid_for) { label = dd.valid_for.replace(/ \d{4}$/, "").replace(/^(\w{3})\w*/, "$1"); }
       tabs += '<button type="button" data-day="' + d + '" aria-pressed="' + (d === S.day) + '">' + esc(label) + "</button>";
     }
@@ -276,10 +577,9 @@ details summary{cursor:pointer;color:var(--accent)}
       " &middot; issued " + esc(doc.issued || "unknown") + " &middot; copied " + esc(ago(doc.fetched_utc)) +
       ' &middot; <a href="' + esc(doc.source_url) + '" target="_blank" rel="noopener">source</a>';
     $("synopsis").textContent = (doc.synopsis || []).join(" ");
-    var m = dayModel(doc);
+    var m = model(S.day).m;
     if (!m.list.length) { $("fwf").textContent = "The source page layout was not recognised. See the raw tables under Data status, or open the source."; }
     else {
-      var n = 1 + SUMCOLS.length + WXCOLS.length - 2; // rating+FBI share a cell; max sub-area and minor fuel stay in detail
       var h = "<table><thead><tr><th>District</th><th>Rating (FBI)</th><th>cHaines</th><th>WCDI</th><th>TAL</th>";
       WXCOLS.forEach(function (c) { h += "<th>" + c[0] + "</th>"; });
       h += "</tr></thead><tbody>";
@@ -292,37 +592,27 @@ details summary{cursor:pointer;color:var(--accent)}
         [/chaines/i, /wind change/i, /^tal/i].forEach(function (rx) { h += td(cell(m.sum, d.sum, d.sumMarks, rx)); });
         WXCOLS.forEach(function (c) { h += td(cell(m.wx, d.wx, d.wxMarks, c[1])); });
         h += "</tr>";
-        if (open) { h += '<tr class="detail"><td colspan="' + (n + 2) + '">' + detail(m, d) + "</td></tr>"; }
+        if (open) { h += '<tr class="detail"><td colspan="14">' + detail(m, d) + "</td></tr>"; }
       });
       $("fwf").innerHTML = h + "</tbody></table>";
     }
     $("raw").innerHTML = (doc.tables || []).map(rawTable).join("");
   }
   function detail(m, d) {
-    var h = "";
+    var h = "<h4>Sub-areas</h4>";
     if (d.subs.length && m.sum) {
-      h += "<h4>Sub-areas</h4><div class='scroll'><table><thead><tr><th>Sub-area</th>";
-      SUMCOLS.forEach(function (c) { if (c[1].source !== "max sub") { h += "<th>" + c[0] + "</th>"; } });
-      h += "</tr></thead><tbody>";
+      h += "<div class='scroll'><table><thead><tr><th>Sub-area</th>" + SUBCOLS.map(function (c) { return "<th>" + c[0] + "</th>"; }).join("") + "</tr></thead><tbody>";
       d.subs.forEach(function (s) {
-        h += '<tr class="' + (/hobart/i.test(s.row[0]) ? "hob" : "") + '"><td>' + esc(plain(s.row[0])) + "</td>";
-        SUMCOLS.forEach(function (c) {
-          if (c[1].source === "max sub") { return; }
+        h += '<tr class="' + (key(s.row[0]) === HOME_SUB ? "hob" : "") + '"><td>' + esc(s.name) + "</td>";
+        SUBCOLS.forEach(function (c, i) {
           var x = cell(m.sum, s.row, s.marks, c[1]);
-          h += c[1].source === "district rating" ? "<td>" + (x.v ? pill(x.v, "") : "") + "</td>" : td(x);
+          h += i === 0 ? "<td>" + (x.v ? pill(x.v, "") : "") + "</td>" : td(x);
         });
         h += "</tr>";
       });
       h += "</tbody></table></div>";
-    } else { h += "<h4>Sub-areas</h4><div class='sub'>None listed for this district.</div>"; }
-    if (d.fuel.length) {
-      var t = d.fuel[0].t;
-      h += "<h4>Fuel types</h4><div class='scroll'><table><thead><tr>";
-      t.headers.slice(1).forEach(function (x) { h += "<th>" + esc(plain(x)) + "</th>"; });
-      h += "</tr></thead><tbody>";
-      d.fuel.forEach(function (f) { h += "<tr>" + f.row.slice(1).map(function (x) { return "<td>" + esc(plain(x)) + "</td>"; }).join("") + "</tr>"; });
-      h += "</tbody></table></div>";
-    }
+    } else { h += "<div class='sub'>None listed for this district.</div>"; }
+    if (d.fuel.length) { h += "<h4>Fuel types</h4>" + fuelTable(d); }
     return h;
   }
   function rawTable(t) {
@@ -335,18 +625,14 @@ details summary{cursor:pointer;color:var(--accent)}
     var t = plain(text), mm = t.match(/^(.*?)\s*(\d+)\s*$/);
     return mm ? { r: mm[1] || "No Rating", f: mm[2] } : { r: t, f: "" };
   }
-  function ratingsTable() {
-    var doc = S.data.ratings;
-    if (!doc) { return null; }
-    for (var i = 0; i < doc.tables.length; i++) {
-      var t = doc.tables[i];
-      if (/district/i.test(t.headers[0] || "") && t.rows.some(function (r) { return isDistrict(r[0]); })) { return t; }
-    }
-    return null;
-  }
   function renderRatings() {
-    var doc = S.data.ratings, t = ratingsTable();
-    if (!doc || !t) { $("ratings").textContent = "No ratings data yet. Use the official pages below."; $("ratings-meta").textContent = ""; return; }
+    var doc = S.data.ratings, t = null;
+    if (doc) {
+      doc.tables.forEach(function (x) {
+        if (!t && /district/i.test(x.headers[0] || "") && x.rows.some(function (r) { return isDistrict(r[0]); })) { t = x; }
+      });
+    }
+    if (!t) { $("ratings").textContent = "No ratings data yet. Use the official pages below."; $("ratings-meta").textContent = ""; return; }
     $("ratings-meta").innerHTML = esc(doc.product || "") + " &middot; issued " + esc(doc.issued || "unknown") + " &middot; copied " +
       esc(ago(doc.fetched_utc)) + ' &middot; <a href="' + esc(doc.source_url) + '" target="_blank" rel="noopener">source</a>';
     var h = "<table><thead><tr>" + t.headers.map(function (x) { return "<th>" + esc(plain(x)) + "</th>"; }).join("") + "</tr></thead><tbody>";
@@ -358,35 +644,6 @@ details summary{cursor:pointer;color:var(--accent)}
     });
     $("ratings").innerHTML = h + "</tbody></table>";
   }
-  function renderFocus() {
-    var doc = S.data.fwf_day0, t = ratingsTable(), h = "";
-    if (doc) {
-      var m = dayModel(doc), d = m.byName[HOME];
-      $("focus-when").textContent = (doc.valid_for || "today") + ", issued " + (doc.issued || "unknown");
-      if (d) {
-        var g = function (tb, row, rx) { return cell(tb, row, [], rx).v; };
-        var hob = d.subs.filter(function (s) { return /hobart/i.test(s.row[0]); })[0];
-        h += "<div>" + pill(g(m.sum, d.sum, /district rating/i), g(m.sum, d.sum, /fbi/i)) + " district" +
-          (hob ? " &nbsp; " + pill(g(m.sum, hob.row, /district rating/i), g(m.sum, hob.row, /fbi/i)) + " " + esc(plain(hob.row[0])) : "") + "</div>";
-        var items = [["Max temp C", g(m.wx, d.wx, /max temp/i)], ["Min RH %", g(m.wx, d.wx, /min rh/i)],
-          ["Wind km/h", (g(m.wx, d.wx, /^wind.*dir/i) + " " + g(m.wx, d.wx, /^wind.*speed/i)).trim()],
-          ["Gusts km/h", g(m.wx, d.wx, /^wind.*gust/i)], ["cHaines", g(m.sum, d.sum, /chaines/i)],
-          ["Wind change index", g(m.sum, d.sum, /wind change/i)], ["Mix height m", g(m.wx, d.wx, /mix/i)], ["Rain mm", g(m.wx, d.wx, /rain/i)]];
-        h += '<div class="focuscard">' + items.map(function (x) {
-          return '<div class="kv"><b>' + esc(x[1] || "-") + "</b><span>" + x[0] + "</span></div>";
-        }).join("") + "</div>";
-      }
-    }
-    if (t) {
-      t.rows.forEach(function (r) {
-        if (norm(r[0]) !== HOME) { return; }
-        h += '<div style="margin-top:10px" class="sub">Outlook: ' + r.slice(1).map(function (x, i) {
-          var s = splitRating(x); return esc(plain(t.headers[i + 1])) + " " + pill(s.r, s.f);
-        }).join(" &nbsp; ") + "</div>";
-      });
-    }
-    $("focus").innerHTML = h || "No forecast data yet. Use the official pages below.";
-  }
 
   /* ---------- alerts ---------- */
   function fld(rec, name) {
@@ -394,15 +651,20 @@ details summary{cursor:pointer;color:var(--accent)}
     for (var i = 0; i < k.length; i++) { if (k[i].toLowerCase() === name) { return rec[k[i]]; } }
     return null;
   }
-  function level(rec) {
-    var t = [fld(rec, "incident_level"), fld(rec, "feed_type"), fld(rec, "status"), fld(rec, "title")].join(" ").toLowerCase();
-    if (t.indexOf("emergency") >= 0) { return 3; }
-    if (t.indexOf("watch and act") >= 0 || t.indexOf("watch & act") >= 0) { return 2; }
-    if (t.indexOf("advice") >= 0) { return 1; }
-    return 0;
-  }
-  function isFire(rec) {
-    return /fire|burn|smoke/i.test([fld(rec, "type"), fld(rec, "title"), fld(rec, "name"), fld(rec, "feed_type")].join(" "));
+  function alertView(rec) {
+    var title = plain(fld(rec, "alert_summary") || fld(rec, "title") || fld(rec, "name") || "Untitled");
+    var type = plain(fld(rec, "alert_type") || fld(rec, "type") || fld(rec, "event") || "");
+    var t = [fld(rec, "incident_level"), type, title].join(" ").toLowerCase(), level = 0;
+    if (t.indexOf("emergency") >= 0) { level = 3; }
+    else if (t.indexOf("watch and act") >= 0 || t.indexOf("watch & act") >= 0) { level = 2; }
+    else if (t.indexOf("advice") >= 0) { level = 1; }
+    var url = String(fld(rec, "tasalert_link") || fld(rec, "url") || "");
+    var when = fld(rec, "updated") || fld(rec, "effective_from_date");
+    var instr = plain(fld(rec, "alert_instructions") || "");
+    return { title: title, type: type, level: level, area: plain(fld(rec, "area_description") || fld(rec, "incident_area") || fld(rec, "address") || ""),
+      url: /^https?:\/\//i.test(url) ? url : "https://alert.tas.gov.au/", when: when ? "updated " + wall(when) : "",
+      whenMs: when || 0, instr: /^unknown$/i.test(instr) ? "" : instr,
+      fire: /fire|burn|smoke/i.test(type + " " + title) };
   }
   function alertRecords() {
     var src = S.liveAlerts || (S.data.alerts && S.data.alerts.layers);
@@ -410,12 +672,12 @@ details summary{cursor:pointer;color:var(--accent)}
     var seen = {}, out = [];
     ["72", "81"].forEach(function (id) {
       (src[id] || []).forEach(function (rec) {
-        var key = [fld(rec, "incident_number"), fld(rec, "title") || fld(rec, "name")].join("|");
-        if (seen[key]) { return; }
-        seen[key] = true; out.push(rec);
+        var a = alertView(rec), k = key(a.title);
+        if (seen[k]) { return; }
+        seen[k] = true; out.push(a);
       });
     });
-    out.sort(function (a, b) { return level(b) - level(a) || (fld(b, "updated") || 0) - (fld(a, "updated") || 0); });
+    out.sort(function (a, b) { return b.level - a.level || b.whenMs - a.whenMs; });
     return out;
   }
   function renderAlerts() {
@@ -423,34 +685,33 @@ details summary{cursor:pointer;color:var(--accent)}
     $("alerts-src").textContent = S.liveAlerts ? "live from the LIST at " + hobart(S.liveAt)
       : (S.data.alerts ? "copied " + ago(S.data.alerts.fetched_utc) : "");
     if (!recs) { $("alerts").innerHTML = 'No copy of the warnings feed is available. <a href="https://alert.tas.gov.au/" target="_blank" rel="noopener">Check TasALERT</a>.'; return; }
-    var shown = S.fireOnly ? recs.filter(isFire) : recs;
-    var nWarn = recs.filter(function (r) { return level(r) > 0; }).length;
+    var shown = S.fireOnly ? recs.filter(function (a) { return a.fire; }) : recs;
+    var nWarn = recs.filter(function (a) { return a.level > 0; }).length;
     var h = '<div class="sub" style="margin-bottom:6px">' + recs.length + " item" + (recs.length === 1 ? "" : "s") + " in the feed, " + nWarn +
-      " at Advice level or above. An empty or short list here does not mean there is nothing happening: confirm on TasALERT.</div>";
+      " at Advice level or above. This feed carries warnings, not every incident. An empty or short list does not mean nothing is happening: confirm on TasALERT.</div>";
     if (!shown.length) { h += "<div>Nothing to show for this filter.</div>"; }
-    shown.forEach(function (r) {
-      var lv = level(r), cls = ["", "lv-advice", "lv-watch", "lv-emerg"][lv];
-      var url = String(fld(r, "url") || ""), safe = /^https?:\/\//i.test(url) ? url : "https://alert.tas.gov.au/";
-      var tags = [fld(r, "incident_level"), fld(r, "type"), fld(r, "status"), fld(r, "agency")].filter(function (x) { return x; });
-      h += '<div class="alert ' + cls + '"><div class="stripe"></div><div><h3><a href="' + esc(safe) + '" target="_blank" rel="noopener">' +
-        esc(plain(fld(r, "title") || fld(r, "name") || "Untitled")) + "</a></h3><div>" +
-        tags.map(function (x) { return '<span class="tag">' + esc(plain(x)) + "</span>"; }).join("") + "</div>" +
-        '<div class="sub">' + esc(plain(fld(r, "address") || fld(r, "incident_area") || "")) +
-        (fld(r, "updated") ? " &middot; updated " + esc(arcDate(fld(r, "updated"))) : "") + "</div></div></div>";
+    shown.forEach(function (a) {
+      h += '<div class="alert ' + ["", "lv-advice", "lv-watch", "lv-emerg"][a.level] + '"><div class="stripe"></div><div><h3><a href="' + esc(a.url) +
+        '" target="_blank" rel="noopener">' + esc(a.title) + "</a></h3>" + (a.type ? '<div><span class="tag">' + esc(a.type) + "</span></div>" : "") +
+        (a.instr ? "<div>" + esc(a.instr) + "</div>" : "") +
+        '<div class="sub">' + esc([a.area, a.when].filter(function (x) { return x; }).join(" - ")) + "</div></div></div>";
     });
     $("alerts").innerHTML = h;
   }
   function liveAlerts() {
-    var q = { "72": "/72/query?where=1%3D1&outFields=*&returnGeometry=false&f=json", "81": "/81/query?where=1%3D1&outFields=*&returnGeometry=false&f=json" };
-    return Promise.all(Object.keys(q).map(function (id) {
-      return fetch(LIST + q[id], { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) {
-        if (!j || !j.features) { throw new Error("no features"); }
-        return [id, j.features.map(function (f) { return f.attributes || {}; })];
-      });
+    return Promise.all(["72", "81"].map(function (id) {
+      return fetch(LIST + "/" + id + "/query?where=1%3D1&outFields=*&returnGeometry=true&outSR=4326&f=geojson", { cache: "no-store" })
+        .then(function (r) { return r.json(); }).then(function (j) {
+          if (!j || !j.features) { throw new Error("no features"); }
+          return [id, j.features.map(function (f) { var o = Object.assign({}, f.properties || {}); o._geom = f.geometry; return o; })];
+        });
     })).then(function (pairs) {
       var o = {}; pairs.forEach(function (p) { o[p[0]] = p[1]; });
-      S.liveAlerts = o; S.liveAt = Date.now(); renderAlerts();
-    }).catch(function () { S.liveAlerts = null; renderAlerts(); });
+      S.liveAlerts = o; S.liveAt = Date.now();
+    }).catch(function () { S.liveAlerts = null; }).then(function () {
+      renderAlerts();
+      if (M.map && M.warn) { M.warn.clearLayers(); if ($("show-warn").checked) { drawWarnings(); } }
+    });
   }
 
   /* ---------- status ---------- */
@@ -467,7 +728,8 @@ details summary{cursor:pointer;color:var(--accent)}
     var h = "<table><thead><tr><th>Item</th><th>Last good copy</th><th>Latest attempt</th><th>Source</th></tr></thead><tbody>";
     Object.keys(st.items).forEach(function (k) {
       var it = st.items[k]; if (!it.ok) { bad.push(k); }
-      h += "<tr><td class='mono'>" + esc(k) + "</td><td>" + esc(ago(it.fetched_utc)) + "</td><td>" + (it.ok ? "ok" : "FAILED: " + esc(it.error)) +
+      h += "<tr><td class='mono'>" + esc(k) + "</td><td>" + esc(ago(it.fetched_utc)) + "</td><td>" +
+        (it.ok ? "ok" + (it.error ? " (" + esc(it.error) + ")" : "") : "FAILED: " + esc(it.error)) +
         '</td><td><a href="' + esc(it.source_url) + '" target="_blank" rel="noopener">open</a></td></tr>';
     });
     $("status").innerHTML = h + "</tbody></table>";
@@ -477,7 +739,7 @@ details summary{cursor:pointer;color:var(--accent)}
     $("stale").hidden = !msg.length; $("stale").textContent = msg.join(" ") + (msg.length ? " Check the official pages." : "");
   }
 
-  function renderAll() { renderStatus(); renderAlerts(); renderFocus(); renderRatings(); renderFwf(); }
+  function renderAll() { renderStatus(); renderAlerts(); renderRatings(); renderFwf(); renderMap(); }
   function load() {
     return Promise.all(FILES.map(function (f) {
       return fetch("data/" + f + ".json", { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : null; })
@@ -485,6 +747,19 @@ details summary{cursor:pointer;color:var(--accent)}
     })).then(renderAll).then(liveAlerts);
   }
 
+  $("map-days").addEventListener("click", function (e) {
+    var b = e.target.closest("button"); if (!b) { return; }
+    S.date = b.getAttribute("data-date");
+    var x = modelForDate(S.date); if (x) { S.day = x.i; renderFwf(); }
+    renderMap();
+  });
+  $("fill").addEventListener("change", function () { S.fill = $("fill").value; renderMap(); });
+  $("show-wind").addEventListener("change", renderMap);
+  $("show-warn").addEventListener("change", renderMap);
+  $("zoom-home").addEventListener("click", function () { if (M.map) { M.map.fitBounds(HOME_VIEW); } });
+  $("zoom-all").addEventListener("click", function () {
+    if (M.map && S.data.subareas) { M.map.fitBounds(L.geoJSON(S.data.subareas).getBounds(), { padding: [10, 10] }); }
+  });
   $("day-tabs").addEventListener("click", function (e) {
     var b = e.target.closest("button"); if (!b) { return; }
     S.day = +b.getAttribute("data-day"); renderFwf();
