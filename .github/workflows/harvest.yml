@@ -1,0 +1,46 @@
+name: harvest-and-deploy
+
+on:
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Restore last published data (so a failed fetch keeps the old copy)
+        run: |
+          owner="$(echo "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
+          repo="${GITHUB_REPOSITORY#*/}"
+          base="https://${owner}.github.io/${repo}/data"
+          mkdir -p site/data
+          for f in fwf_day0 fwf_day1 fwf_day2 fwf_day3 ratings alerts; do
+            curl -fsS --max-time 20 "${base}/${f}.json" -o "site/data/${f}.json" || rm -f "site/data/${f}.json"
+          done
+      - name: Harvest
+        run: python scripts/harvest.py --out site/data
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4
